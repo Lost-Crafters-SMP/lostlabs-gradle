@@ -90,6 +90,23 @@ To try it on the website's development site, set `LOST_LABS_WEBSITE` to its addr
 - If sending fails and it isn't clear whether the post arrived, ask the owner to look in the channel before you run it again.
 - Give the owner the link that the task prints.
 
+### Prompt for your project
+
+Paste this into your mod's `AGENTS.md` or `CLAUDE.md`, or give it to your agent in a chat. Change the Minecraft version project name if your mod uses a different one.
+
+```markdown
+This mod posts builds to the Lost Labs mods channel with the `com.lostcrafters.lostlabs` Gradle plugin.
+
+- Run `publishToLostLabs` only when the owner says this build is ready for Lost Labs. A passing build or a merged PR isn't a go-ahead.
+- `LOST_LABS_TOKEN` is set in the environment. Never print it, never write it to a file, never commit it. If it isn't set, stop and ask the owner.
+- Post only the Minecraft version Lost Labs runs: `./gradlew :26.3-neoforge:publishToLostLabs`.
+- Run the same command with `--preview` first, and check the mod name, version, Minecraft version and changelog.
+- Write the changelog for players and operators: what they will notice, not which classes changed. It comes from the part of `CHANGELOG.md` under the version's heading, or from `--changelog="..."`.
+- If the plugin isn't set up, add the `maven.lostcrafters.com/releases` repository to `pluginManagement` in `settings.gradle.kts`, then `id("com.lostcrafters.lostlabs") version "27.1.0"` to `plugins` in `build.gradle.kts`. Follow the plugin's README for the details.
+- Give the owner the link the task prints.
+- If sending fails and it isn't clear whether the post arrived, ask the owner to check the channel before you run it again.
+```
+
 ## Working on the plugin
 
 `./gradlew build` compiles it and runs the tests. They send to a stand-in for the website on your own computer, never to the real one.
@@ -100,9 +117,4 @@ To try a change in a mod before it's released, run `./gradlew publishToMavenLoca
 
 Versions are the year, the month and a number that goes up with each release in that month: `27.1.0`, then `27.1.1`. Push a tag on `main` with a `v` in front, such as `v27.1.0` or `v27.1.0-rc.1`. The release workflow tests it, publishes it to `maven.lostcrafters.com` and makes the GitHub release. A version can't be replaced once it's there, so a fix needs a new one.
 
-The workflow signs in with `MAVEN_USERNAME` (a variable or a secret of this repository) and the secret `MAVEN_PASSWORD`. Somebody who manages the Maven server makes them in its console. The first command prints the password, and the second lets it write this plugin and nothing else:
-
-```
-token-generate lostlabs-gradle
-route-add lostlabs-gradle /releases/com/lostcrafters/lostlabs rw
-```
+The workflow signs in to the Maven server with the repository variable `MAVEN_USERNAME` (or a secret of the same name) and the secret `MAVEN_PASSWORD`. The Maven server's admin issues both.
