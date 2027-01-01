@@ -95,7 +95,7 @@ To try it on the website's development site, set `LOST_LABS_WEBSITE` to its addr
 Paste this into your mod's `AGENTS.md` or `CLAUDE.md`, or give it to your agent in a chat. Change the Minecraft version project name if your mod uses a different one.
 
 ```markdown
-This mod posts builds to the Lost Labs mods channel with the `com.lostcrafters.lostlabs` Gradle plugin.
+This mod posts builds to the Lost Labs mods channel on Discord with the `com.lostcrafters.lostlabs` Gradle plugin. The plugin's source and README are at https://github.com/Lost-Crafters-SMP/lostlabs-gradle, and they're the reference for setup and options.
 
 - Run `publishToLostLabs` only when the owner says this build is ready for Lost Labs. A passing build or a merged PR isn't a go-ahead.
 - `LOST_LABS_TOKEN` is set in the environment. Never print it, never write it to a file, never commit it. If it isn't set, stop and ask the owner.
