@@ -31,6 +31,17 @@ gradlePlugin {
   }
 }
 
+publishing {
+  repositories {
+    maven {
+      name = "lostCrafters"
+      url = uri("https://maven.lostcrafters.com/releases")
+      // Only the release workflow has these: lostCraftersUsername and lostCraftersPassword.
+      credentials(PasswordCredentials::class)
+    }
+  }
+}
+
 dependencies {
   testImplementation(platform("org.junit:junit-bom:5.14.1"))
   testImplementation("org.junit.jupiter:junit-jupiter")

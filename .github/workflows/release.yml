@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+# Two at once could each publish half of a version.
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Publish to maven.lostcrafters.com
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]{2}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]]; then
+            echo "::error::Tag $TAG isn't a version like v27.1.0 or v27.1.0-rc.1."
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build and test
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./gradlew build -PreleaseVersion="$VERSION"
+
+      - name: Publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ORG_GRADLE_PROJECT_lostCraftersUsername: ${{ secrets.MAVEN_USERNAME }}
+          ORG_GRADLE_PROJECT_lostCraftersPassword: ${{ secrets.MAVEN_PASSWORD }}
+        run: |
+          if [[ -z "$ORG_GRADLE_PROJECT_lostCraftersUsername" || -z "$ORG_GRADLE_PROJECT_lostCraftersPassword" ]]; then
+            echo "::error::The secrets MAVEN_USERNAME and MAVEN_PASSWORD aren't set. The README says how to make them."
+            exit 1
+          fi
+          ./gradlew publish -PreleaseVersion="$VERSION"
+
+      # Without signing in, the way a member's build does it.
+      - name: Check that members can get it
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          base=https://maven.lostcrafters.com/releases/com/lostcrafters
+          curl -sSf --retry 3 -o /dev/null "$base/lostlabs-gradle/$VERSION/lostlabs-gradle-$VERSION.jar"
+          curl -sSf --retry 3 -o /dev/null "$base/lostlabs/com.lostcrafters.lostlabs.gradle.plugin/$VERSION/com.lostcrafters.lostlabs.gradle.plugin-$VERSION.pom"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          options=(--repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG")
+          if [[ "$TAG" == *-rc.* ]]; then options+=(--prerelease); fi
+          gh release create "$TAG" "${options[@]}"
