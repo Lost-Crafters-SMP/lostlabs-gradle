@@ -10,15 +10,27 @@ One token works for all your mods.
 2. Put it in an environment variable named `LOST_LABS_TOKEN`.
    - macOS and Linux: add `export LOST_LABS_TOKEN='<your token>'` to `~/.zshenv` or `~/.bashrc`, and open a new terminal. Keep the single quotes, because a token has a `|` in it.
    - Windows: run `setx LOST_LABS_TOKEN "<your token>"`, and open a new terminal.
-3. Add the plugin to your mod's `build.gradle` or `build.gradle.kts`:
+3. Tell Gradle where the plugin is, in your mod's `settings.gradle` or `settings.gradle.kts`. If there's a `pluginManagement` block already, add the `maven` part to its repositories.
 
    ```kotlin
-   plugins {
-     id("com.lostcrafters.lostlabs") version "0.0.0-dev"
+   pluginManagement {
+     repositories {
+       gradlePluginPortal()
+       maven {
+         url = uri("https://maven.lostcrafters.com/releases")
+         content { includeGroupAndSubgroups("com.lostcrafters") }
+       }
+     }
    }
    ```
 
-The plugin isn't hosted anywhere yet. Until it is, run `./gradlew publishToMavenLocal` in this repository and add `mavenLocal()` to the `pluginManagement` repositories in your mod's `settings.gradle`.
+4. Add the plugin to your mod's `build.gradle` or `build.gradle.kts`:
+
+   ```kotlin
+   plugins {
+     id("com.lostcrafters.lostlabs") version "27.1.0"
+   }
+   ```
 
 It needs Gradle 8.10 or newer and works with ModDevGradle, Loom and plain Java builds.
 
@@ -81,3 +93,16 @@ To try it on the website's development site, set `LOST_LABS_WEBSITE` to its addr
 ## Working on the plugin
 
 `./gradlew build` compiles it and runs the tests. They send to a stand-in for the website on your own computer, never to the real one.
+
+To try a change in a mod before it's released, run `./gradlew publishToMavenLocal`, add `mavenLocal()` to the repositories in step 3 and use the version `0.0.0-dev`.
+
+## Releasing
+
+Versions are the year, the month and a number that goes up with each release in that month: `27.1.0`, then `27.1.1`. Push a tag on `main` with a `v` in front, such as `v27.1.0` or `v27.1.0-rc.1`. The release workflow tests it, publishes it to `maven.lostcrafters.com` and makes the GitHub release. A version can't be replaced once it's there, so a fix needs a new one.
+
+The workflow signs in with two secrets of this repository, `MAVEN_USERNAME` and `MAVEN_PASSWORD`. Somebody who manages the Maven server makes them in its console. The first command prints the password, and the second lets it write this plugin and nothing else:
+
+```
+token-generate lostlabs-gradle
+route-add lostlabs-gradle /releases/com/lostcrafters/lostlabs rw
+```
