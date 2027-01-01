@@ -49,11 +49,11 @@ jobs:
       - name: Publish
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          ORG_GRADLE_PROJECT_lostCraftersUsername: ${{ secrets.MAVEN_USERNAME }}
+          ORG_GRADLE_PROJECT_lostCraftersUsername: ${{ vars.MAVEN_USERNAME || secrets.MAVEN_USERNAME }}
           ORG_GRADLE_PROJECT_lostCraftersPassword: ${{ secrets.MAVEN_PASSWORD }}
         run: |
           if [[ -z "$ORG_GRADLE_PROJECT_lostCraftersUsername" || -z "$ORG_GRADLE_PROJECT_lostCraftersPassword" ]]; then
-            echo "::error::The secrets MAVEN_USERNAME and MAVEN_PASSWORD aren't set. The README says how to make them."
+            echo "::error::MAVEN_USERNAME (variable or secret) and the secret MAVEN_PASSWORD are not both set. The README says how to make them."
             exit 1
           fi
           ./gradlew publish -PreleaseVersion="$VERSION"
