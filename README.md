@@ -100,7 +100,7 @@ To try a change in a mod before it's released, run `./gradlew publishToMavenLoca
 
 Versions are the year, the month and a number that goes up with each release in that month: `27.1.0`, then `27.1.1`. Push a tag on `main` with a `v` in front, such as `v27.1.0` or `v27.1.0-rc.1`. The release workflow tests it, publishes it to `maven.lostcrafters.com` and makes the GitHub release. A version can't be replaced once it's there, so a fix needs a new one.
 
-The workflow signs in with two secrets of this repository, `MAVEN_USERNAME` and `MAVEN_PASSWORD`. Somebody who manages the Maven server makes them in its console. The first command prints the password, and the second lets it write this plugin and nothing else:
+The workflow signs in with `MAVEN_USERNAME` (a variable or a secret of this repository) and the secret `MAVEN_PASSWORD`. Somebody who manages the Maven server makes them in its console. The first command prints the password, and the second lets it write this plugin and nothing else:
 
 ```
 token-generate lostlabs-gradle
