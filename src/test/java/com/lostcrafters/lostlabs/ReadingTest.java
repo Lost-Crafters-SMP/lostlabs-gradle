@@ -3,10 +3,10 @@ package com.lostcrafters.lostlabs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -98,32 +98,25 @@ final class ReadingTest {
   }
 
   @Test
-  void namesTheKindOfBuild() {
-    assertEquals(Post.Kind.BETA, Post.Kind.of("26.12.0-rc.6"));
-    assertEquals(Post.Kind.BETA, Post.Kind.of("1.0-SNAPSHOT"));
-    assertEquals(Post.Kind.ALPHA, Post.Kind.of("0.1-alpha2"));
-    assertEquals(Post.Kind.STABLE, Post.Kind.of("26.3-neoforge-1.0"));
-  }
-
-  @Test
-  void cleansAFileName() {
-    assertEquals("mod-1.0-26.3.jar", Post.fileName("mod-1.0+26.3.jar"));
-    assertEquals("My-Mod-1.0.jar", Post.fileName("My Mod (1.0.jar"));
-    assertThrows(GradleException.class, () -> Post.fileName("mod.zip"));
-  }
-
-  @Test
-  void shortensALongChangelogAtALine() {
-    String shorter = Post.shorten("```\n" + "one more line of it\n".repeat(400));
-    assertTrue(shorter.length() < 4096 && shorter.endsWith("one more line of it\n```\n\nand more"), shorter.substring(shorter.length() - 60));
-  }
-
-  @Test
-  void onlyTakesDiscordsAddresses() {
-    Webhook.parse(" https://discord.com/api/webhooks/123/abc_DEF-1\n");
-    Webhook.parse("https://canary.discord.com/api/v10/webhooks/123/abc");
-    for (String wrong : new String[] {"http://discord.com/api/webhooks/1/a", "https://discord.com.example.com/api/webhooks/1/a", "https://discord.com/api/webhooks/1/a/slack", "https://example.com/?https://discord.com/api/webhooks/1/a"}) {
-      assertThrows(GradleException.class, () -> Webhook.parse(wrong), wrong);
+  void onlySendsATokenWhereNobodyCanReadIt() {
+    Website.at("https://lostcrafterssmp.com", " 12|abcDEF\n");
+    Website.at("https://dev.lostcrafterssmp.com/", "12|abcDEF");
+    for (String wrong : new String[] {"http://lostcrafterssmp.com", "http://127.0.0.1.example.com:80", "https://user@example.com", "https://example.com/path", "lostcrafterssmp.com", ""}) {
+      assertThrows(GradleException.class, () -> Website.at(wrong, "12|abcDEF"), wrong);
     }
+    for (String wrong : new String[] {"12|abc DEF", "12|abc\r\nHost: example.com", ""}) {
+      assertThrows(GradleException.class, () -> Website.at("https://lostcrafterssmp.com", wrong), wrong);
+    }
+  }
+
+  @Test
+  void doesNotSendAJarThatIsTooLarge() throws IOException {
+    Path jar = folder.resolve("large.jar");
+    try (RandomAccessFile file = new RandomAccessFile(jar.toFile(), "rw")) {
+      file.setLength(31 * 1048576 + 1);
+    }
+    // Nothing listens on port 1, so an attempt to send would fail with another message.
+    GradleException problem = assertThrows(GradleException.class, () -> Website.at("http://127.0.0.1:1", "12|abcDEF").post(new Build("Some", "1.0", null, "", jar)));
+    assertEquals("The jar is too large: it has 31.0 MiB, and the website takes 30 at most.", problem.getMessage());
   }
 }

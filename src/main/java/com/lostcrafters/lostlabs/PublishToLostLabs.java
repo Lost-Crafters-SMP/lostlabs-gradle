@@ -18,7 +18,7 @@ import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.UntrackedTask;
 import org.gradle.api.tasks.options.Option;
 
-/** Posts a jar with its name, version and changes to the channel that the webhook belongs to. */
+/** Sends a jar with its name, version and changes to the website, which posts it in the mods channel. */
 @UntrackedTask(because = "Every run is a new post")
 public abstract class PublishToLostLabs extends DefaultTask {
   @Optional
@@ -48,13 +48,12 @@ public abstract class PublishToLostLabs extends DefaultTask {
   @PathSensitive(PathSensitivity.NONE)
   public abstract RegularFileProperty getChangelogFile();
 
-  @Optional
-  @Input
-  public abstract Property<String> getDownloadUrl();
-
   /** Internal, so Gradle never writes it down with the task's other inputs. */
   @Internal
-  public abstract Property<String> getWebhook();
+  public abstract Property<String> getToken();
+
+  @Input
+  public abstract Property<String> getWebsite();
 
   @Input
   @Option(option = "preview", description = "Shows the post without sending it.")
@@ -79,18 +78,18 @@ public abstract class PublishToLostLabs extends DefaultTask {
     String name = getModName().orElse(or(inJar.name(), getProjectName().get())).get();
     String version = getModVersion().orElse(or(inJar.version(), getProjectVersion().get())).get();
     String minecraft = getMinecraft().isPresent() ? getMinecraft().get() : inJar.minecraft();
-    Post post = Post.of(name, version, minecraft, changes(version), jar, getDownloadUrl().getOrNull());
+    Build build = new Build(name, version, minecraft, changes(version), jar);
 
     if (getPreview().get()) {
-      getLogger().quiet("Nothing was sent. This is the post:\n\n{}", post.describe());
+      getLogger().quiet("Nothing was sent. This is the build:\n\n{}", build.describe());
       return;
     }
-    String webhook = getWebhook().getOrElse("");
-    if (webhook.isBlank()) {
-      throw new GradleException(LostLabsPlugin.WEBHOOK + " isn't set. Ask a Lost Labs operator for your webhook, and put it in an environment variable with that name.");
+    String token = getToken().getOrElse("");
+    if (token.isBlank()) {
+      throw new GradleException(LostLabsPlugin.TOKEN + " isn't set. Make a token with \"Post mod builds\" ticked at " + Website.ADDRESS + "/app/api-tokens, and put it in an environment variable with that name.");
     }
-    String link = Webhook.parse(webhook).send(post, getLogger());
-    getLogger().quiet("Posted {} {} to Lost Labs{}", name, version, link == null ? "." : ": " + link);
+    Website.Posted posted = Website.at(getWebsite().get(), token).post(build);
+    getLogger().quiet(posted.already() ? "{} {} was already posted a moment ago: {}" : "Posted {} {} to Lost Labs: {}", name, version, posted.link());
   }
 
   private String changes(String version) throws IOException {

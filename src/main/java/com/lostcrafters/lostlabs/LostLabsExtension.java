@@ -24,9 +24,9 @@ public abstract class LostLabsExtension {
   /** A file with what changed, {@code CHANGELOG.md} if nothing else is set. Only the part about this version is posted. */
   public abstract RegularFileProperty getChangelogFile();
 
-  /** An https link to the jar, for one that is too large for Discord. The post then has the link in place of the file. */
-  public abstract Property<String> getDownloadUrl();
+  /** The member's API token, {@code LOST_LABS_TOKEN} from the environment if nothing else is set. Never write it into a build file. */
+  public abstract Property<String> getToken();
 
-  /** The webhook, {@code LOST_LABS_WEBHOOK} from the environment if nothing else is set. Never write it into a build file. */
-  public abstract Property<String> getWebhook();
+  /** The website that posts it, {@code LOST_LABS_WEBSITE} from the environment or else the real one. Only for trying things on another. */
+  public abstract Property<String> getWebsite();
 }

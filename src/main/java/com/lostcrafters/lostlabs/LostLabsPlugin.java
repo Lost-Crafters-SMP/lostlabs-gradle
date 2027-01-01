@@ -11,7 +11,8 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask;
 
 /** Adds {@code publishToLostLabs}, which posts a build of the mod to the mods channel. */
 public final class LostLabsPlugin implements Plugin<Project> {
-  static final String WEBHOOK = "LOST_LABS_WEBHOOK";
+  static final String TOKEN = "LOST_LABS_TOKEN";
+  static final String WEBSITE = "LOST_LABS_WEBSITE";
   static final String TASK = "publishToLostLabs";
 
   /** The tasks that make the jar players get. Loom's comes first, because with Loom the other two make a jar that only runs in development. */
@@ -22,7 +23,8 @@ public final class LostLabsPlugin implements Plugin<Project> {
     LostLabsExtension lostLabs = project.getExtensions().create("lostLabs", LostLabsExtension.class);
     lostLabs.getJar().convention(builtJar(project));
     lostLabs.getChangelogFile().convention(project.provider(() -> changelog(project)));
-    lostLabs.getWebhook().convention(project.getProviders().environmentVariable(WEBHOOK));
+    lostLabs.getToken().convention(project.getProviders().environmentVariable(TOKEN));
+    lostLabs.getWebsite().convention(project.getProviders().environmentVariable(WEBSITE).orElse(Website.ADDRESS));
 
     project.getTasks().register(TASK, PublishToLostLabs.class, task -> {
       task.setGroup("publishing");
@@ -33,8 +35,8 @@ public final class LostLabsPlugin implements Plugin<Project> {
       task.getMinecraft().set(lostLabs.getMinecraft());
       task.getChangelog().convention(lostLabs.getChangelog());
       task.getChangelogFile().set(lostLabs.getChangelogFile());
-      task.getDownloadUrl().set(lostLabs.getDownloadUrl());
-      task.getWebhook().set(lostLabs.getWebhook());
+      task.getToken().set(lostLabs.getToken());
+      task.getWebsite().set(lostLabs.getWebsite());
       task.getPreview().convention(false);
       task.getProjectName().set(project.getName());
       task.getProjectVersion().set(project.provider(() -> project.getVersion().toString()));

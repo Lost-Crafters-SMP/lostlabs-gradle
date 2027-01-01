@@ -4,7 +4,6 @@ package com.lostcrafters.lostlabs;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -12,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.gradle.testkit.runner.BuildResult;
@@ -23,16 +23,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Real builds that post to a stand-in for Discord. */
+/** Real builds that send to a stand-in for the website. */
 final class PublishTest {
   @TempDir
   Path project;
 
-  private FakeDiscord discord;
+  private FakeWebsite website;
 
   @BeforeEach
   void start() throws IOException {
-    discord = new FakeDiscord();
+    website = new FakeWebsite();
     write("settings.gradle", "rootProject.name = 'some-mod'");
     build("");
     write("src/main/resources/META-INF/neoforge.mods.toml", """
@@ -48,7 +48,7 @@ final class PublishTest {
     write("CHANGELOG.md", """
         # Changelog
         ## 2.0.0-rc.1
-        - Fixed a crash, see https://modrinth.com/mod/other
+        - Fixed a crash in the café, see https://modrinth.com/mod/other
         ## 1.0.0
         - The first one
         """);
@@ -56,7 +56,7 @@ final class PublishTest {
 
   @AfterEach
   void stop() {
-    discord.close();
+    website.close();
   }
 
   private void write(String file, String text) throws IOException {
@@ -76,44 +76,38 @@ final class PublishTest {
         """ + more);
   }
 
-  private GradleRunner gradle(String webhook, String... arguments) {
+  private GradleRunner gradle(String token, String... arguments) {
     Map<String, String> environment = new HashMap<>(System.getenv());
-    environment.remove(LostLabsPlugin.WEBHOOK);
-    if (webhook != null) environment.put(LostLabsPlugin.WEBHOOK, webhook);
+    environment.remove(LostLabsPlugin.TOKEN);
+    if (token != null) environment.put(LostLabsPlugin.TOKEN, token);
+    environment.put(LostLabsPlugin.WEBSITE, website.address());
     List<String> all = new ArrayList<>(List.of("publishToLostLabs", "--stacktrace"));
     all.addAll(List.of(arguments));
     return GradleRunner.create().withProjectDir(project.toFile()).withPluginClasspath().withEnvironment(environment).withArguments(all);
   }
 
-  private static Map<?, ?> embed(FakeDiscord.Received post) {
-    return (Map<?, ?>) ((List<?>) post.message().get("embeds")).get(0);
-  }
-
   private static void keepsTheSecret(BuildResult result) {
-    assertFalse(result.getOutput().contains(FakeDiscord.TOKEN), "the webhook is in the output");
+    assertFalse(result.getOutput().contains("s3cretToken"), "the token is in the output");
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"8.10", "9.8.0", "9.9.3"})
-  void postsTheJarWithWhatChanged(String version) throws IOException {
-    BuildResult first = gradle(discord.webhook(1), "--configuration-cache").withGradleVersion(version).build();
-    BuildResult second = gradle(discord.webhook(2), "--configuration-cache").withGradleVersion(version).build();
+  void sendsTheJarWithWhatChanged(String version) throws IOException {
+    BuildResult first = gradle(FakeWebsite.TOKEN, "--configuration-cache").withGradleVersion(version).build();
+    BuildResult second = gradle("34|s3cretTokenOfAnother", "--configuration-cache").withGradleVersion(version).build();
 
-    assertEquals(2, discord.received.size());
-    FakeDiscord.Received post = discord.received.get(0);
-    assertEquals("/api/webhooks/1/" + FakeDiscord.TOKEN + "?wait=true", post.path());
-    assertEquals("some-mod-2.0.0-rc.1-26.3.jar", post.fileName());
-    assertArrayEquals(Files.readAllBytes(project.resolve("build/libs/some-mod-2.0.0-rc.1+26.3.jar")), post.file());
-    assertEquals("Some Mod 2.0.0-rc.1", embed(post).get("title"));
-    assertEquals("- Fixed a crash, see https://modrinth.com/mod/other", embed(post).get("description"));
-    assertEquals(List.of(Map.of("name", "Release type", "value", "Beta", "inline", true), Map.of("name", "Minecraft", "value", "26.3", "inline", true)), embed(post).get("fields"));
-    assertEquals(Map.of("parse", List.of()), post.message().get("allowed_mentions"));
-    assertNull(post.message().get("content"), "the website would read mods out of the text");
-    assertTrue(first.getOutput().contains("Posted Some Mod 2.0.0-rc.1 to Lost Labs: https://discord.com/channels/1/2/3"), first.getOutput());
+    assertEquals(2, website.received.size());
+    FakeWebsite.Received build = website.received.get(0);
+    assertEquals("POST /api/v1/me/mod-builds", build.request());
+    assertEquals("Bearer " + FakeWebsite.TOKEN, build.authorization());
+    assertEquals("some-mod-2.0.0-rc.1+26.3.jar", build.fileName());
+    assertArrayEquals(Files.readAllBytes(project.resolve("build/libs/some-mod-2.0.0-rc.1+26.3.jar")), build.file());
+    assertEquals(Map.of("name", "Some Mod", "version", "2.0.0-rc.1", "minecraft", "26.3", "changelog", "- Fixed a crash in the café, see https://modrinth.com/mod/other"), build.fields());
+    assertTrue(first.getOutput().contains("Posted Some Mod 2.0.0-rc.1 to Lost Labs: " + FakeWebsite.LINK), first.getOutput());
 
-    // A build kept from an earlier run has to take the webhook that is set now.
+    // A build kept from an earlier run has to take the token that is set now.
     assertTrue(second.getOutput().contains("Reusing configuration cache"), second.getOutput());
-    assertTrue(discord.received.get(1).path().startsWith("/api/webhooks/2/"));
+    assertEquals("Bearer 34|s3cretTokenOfAnother", website.received.get(1).authorization());
     keepsTheSecret(first);
     keepsTheSecret(second);
   }
@@ -122,57 +116,51 @@ final class PublishTest {
   void previewSendsNothing() {
     String output = gradle(null, "--preview", "--changelog=Only a **test**", "--quiet").build().getOutput();
     assertTrue(output.contains("Nothing was sent") && output.contains("Some Mod 2.0.0-rc.1") && output.contains("Only a **test**"), output);
-    assertTrue(output.contains("File: some-mod-2.0.0-rc.1-26.3.jar"), output);
-    assertEquals(0, discord.received.size());
+    assertTrue(output.contains("File: some-mod-2.0.0-rc.1+26.3.jar"), output);
+    assertEquals(0, website.received.size());
   }
 
   @Test
   void saysWhatIsMissing() throws IOException {
-    assertTrue(gradle(null).buildAndFail().getOutput().contains("LOST_LABS_WEBHOOK isn't set"));
-    assertTrue(gradle(" ").buildAndFail().getOutput().contains("LOST_LABS_WEBHOOK isn't set"));
-    BuildResult wrong = gradle("https://example.com/api/webhooks/1/" + FakeDiscord.TOKEN).buildAndFail();
-    assertTrue(wrong.getOutput().contains("isn't a Discord webhook address"));
+    assertTrue(gradle(null).buildAndFail().getOutput().contains("LOST_LABS_TOKEN isn't set"));
+    assertTrue(gradle(" ").buildAndFail().getOutput().contains("LOST_LABS_TOKEN isn't set"));
+    BuildResult wrong = gradle("s3cretToken with a space").buildAndFail();
+    assertTrue(wrong.getOutput().contains("The token isn't one from the website"));
     keepsTheSecret(wrong);
 
+    build("lostLabs.website = 'http://example.com'");
+    assertTrue(gradle(FakeWebsite.TOKEN).buildAndFail().getOutput().contains("The website's address has to look like"));
+
     write("build.gradle", "plugins { id 'com.lostcrafters.lostlabs' }");
-    assertTrue(gradle(discord.webhook(1)).buildAndFail().getOutput().contains("Project ':' doesn't build a jar"));
-    assertEquals(0, discord.received.size());
+    assertTrue(gradle(FakeWebsite.TOKEN).buildAndFail().getOutput().contains("Project ':' doesn't build a jar"));
+    assertEquals(0, website.received.size());
   }
 
   @Test
-  void waitsWhenDiscordIsBusy() {
-    discord.answer(429, "{\"message\":\"You are being rate limited.\",\"retry_after\":0.2,\"global\":false}");
-    assertTrue(gradle(discord.webhook(1)).build().getOutput().contains("Posted Some Mod"));
-    assertEquals(2, discord.received.size());
+  void saysWhyTheWebsiteDidNotTakeIt() {
+    Map<String, Runnable> answers = new LinkedHashMap<>();
+    answers.put("It may have expired or been deleted", () -> website.answer(401, "{\"message\":\"Unauthenticated.\",\"code\":\"unauthenticated\"}"));
+    answers.put("with \"Post mod builds\" ticked at " + website.address() + "/app/api-tokens", () -> website.answer(403, "{\"message\":\"Invalid ability provided.\",\"code\":\"missing_permission\"}"));
+    answers.put("doesn't take builds from this plugin", () -> website.answer(404, "{\"message\":\"Not found\",\"code\":\"route_not_found\"}"));
+    answers.put("The jar is larger than 30 MiB. The name is too long.", () -> website.answer(422, "{\"message\":\"The jar is larger than 30 MiB. (and 1 more error)\",\"errors\":{\"jar\":[\"The jar is larger than 30 MiB.\"],\"name\":[\"The name is too long.\"]}}"));
+    answers.put("The jar is too large for Discord.", () -> website.answer(413, "{\"message\":\"The jar is too large for Discord.\",\"code\":\"jar_too_large\"}"));
+    answers.put("The website didn't take the build. The jar is too large.", () -> website.answer(413, "{\"message\":\"\",\"code\":\"bad_request\"}"));
+    answers.put("Try again in 12 minutes", () -> website.busy(700));
+    answers.put("it answered 502", () -> website.answer(502, "<html>Bad gateway</html>"));
+    answers.forEach((reason, answer) -> {
+      answer.run();
+      BuildResult result = gradle(FakeWebsite.TOKEN).buildAndFail();
+      assertTrue(result.getOutput().contains(reason), result.getOutput());
+      keepsTheSecret(result);
+    });
+    assertEquals(answers.size(), website.received.size(), "nothing is sent twice");
   }
 
   @Test
-  void doesNotTryAnythingElseTwice() {
-    discord.answer(500, "");
-    discord.answer(404, "{\"message\":\"Unknown Webhook\",\"code\":10015}");
-    discord.answer(400, "{\"message\":\"Invalid Form Body\",\"code\":50035}");
-    BuildResult broken = gradle(discord.webhook(1)).buildAndFail();
-    assertTrue(broken.getOutput().contains("it answered 500"), broken.getOutput());
-    assertTrue(gradle(discord.webhook(1)).buildAndFail().getOutput().contains("Ask a Lost Labs operator for a new one"));
-    assertTrue(gradle(discord.webhook(1)).buildAndFail().getOutput().contains("Invalid Form Body (400)"));
-    assertEquals(3, discord.received.size());
-    keepsTheSecret(broken);
-  }
-
-  @Test
-  void aJarThatIsTooLargeCanBeALink() throws IOException {
-    discord.answer(413, "{\"message\":\"Request entity too large\",\"code\":40005}");
-    discord.answer(400, "{\"message\":\"File uploaded exceeds the maximum size\",\"code\":50045}");
-    for (int i = 0; i < 2; i++) assertTrue(gradle(discord.webhook(1)).buildAndFail().getOutput().contains("set lostLabs.downloadUrl"));
-
-    build("lostLabs.downloadUrl = 'https://example.com/files/some-mod-2.0.0.jar'");
-    gradle(discord.webhook(1)).build();
-    FakeDiscord.Received post = discord.received.get(2);
-    assertEquals("<https://example.com/files/some-mod-2.0.0.jar>", post.message().get("content"));
-    assertNull(post.file());
-
-    build("lostLabs.downloadUrl = 'https://example.com/files/'");
-    assertTrue(gradle(discord.webhook(1)).buildAndFail().getOutput().contains("lostLabs.downloadUrl has to be an https link"));
+  void saysThatItWasPostedAlready() {
+    website.answer(200, FakeWebsite.posted(true));
+    String output = gradle(FakeWebsite.TOKEN).build().getOutput();
+    assertTrue(output.contains("Some Mod 2.0.0-rc.1 was already posted a moment ago: " + FakeWebsite.LINK), output);
   }
 
   @Test
@@ -180,12 +168,12 @@ final class PublishTest {
     build("""
         tasks.register('shadowJar', Jar) { archiveClassifier = 'all' }
         """);
-    gradle(discord.webhook(1)).build();
+    gradle(FakeWebsite.TOKEN).build();
     build("""
         tasks.register('shadowJar', Jar) { archiveClassifier = 'all' }
         tasks.register('remapJar', Jar) { archiveClassifier = 'remapped' }
         """);
-    gradle(discord.webhook(1)).build();
+    gradle(FakeWebsite.TOKEN).build();
     build("""
         def own = tasks.register('own', Jar) { archiveClassifier = 'own' }
         lostLabs {
@@ -196,12 +184,9 @@ final class PublishTest {
           changelog = 'By hand'
         }
         """);
-    gradle(discord.webhook(1)).build();
-    assertEquals(List.of("some-mod-2.0.0-rc.1-26.3-all.jar", "some-mod-2.0.0-rc.1-26.3-remapped.jar", "some-mod-2.0.0-rc.1-26.3-own.jar"),
-        discord.received.stream().map(FakeDiscord.Received::fileName).toList());
-    Map<?, ?> embed = embed(discord.received.get(2));
-    assertEquals("Another Name 3.0", embed.get("title"));
-    assertEquals("By hand", embed.get("description"));
-    assertEquals(0x2ECC71, embed.get("color"));
+    gradle(FakeWebsite.TOKEN).build();
+    assertEquals(List.of("some-mod-2.0.0-rc.1+26.3-all.jar", "some-mod-2.0.0-rc.1+26.3-remapped.jar", "some-mod-2.0.0-rc.1+26.3-own.jar"),
+        website.received.stream().map(FakeWebsite.Received::fileName).toList());
+    assertEquals(Map.of("name", "Another Name", "version", "3.0", "minecraft", "26.4", "changelog", "By hand"), website.received.get(2).fields());
   }
 }
